@@ -194,9 +194,12 @@ class App(tk.Tk):
 
                 self.reservas = []
                 for linha in reader:
-                    nome  = linha.get("nome", "").strip()
-                    turno = linha.get("turno", "—").strip()
-                    data  = linha.get("data", "—").strip()
+                    # Chaves normalizadas para minusculo: um CSV exportado do
+                    # Excel costuma vir com cabecalho "Nome"/"Turno"/"Data".
+                    linha_norm = {(k or "").strip().lower(): v for k, v in linha.items()}
+                    nome  = (linha_norm.get("nome") or "").strip()
+                    turno = (linha_norm.get("turno") or "—").strip()
+                    data  = (linha_norm.get("data") or "—").strip()
                     if nome:
                         self.reservas.append(Reserva(nome, turno, data))
 
@@ -257,25 +260,29 @@ class App(tk.Tk):
             self._renderizar_lista()
 
         # Nome
-        tk.Label(row, text=reserva.nome, font=FONT_BOLD if reserva.presente else FONT_LABEL,
+        lbl_nome = tk.Label(row, text=reserva.nome, font=FONT_BOLD if reserva.presente else FONT_LABEL,
                  bg=cor_bg, fg=COR_TEXTO, anchor="w",
-                 pady=10, padx=10).pack(side="left", fill="x", expand=True)
+                 pady=10, padx=10)
+        lbl_nome.pack(side="left", fill="x", expand=True)
 
         # Turno
-        tk.Label(row, text=reserva.turno, font=FONT_LABEL, width=12,
-                 bg=cor_bg, fg=COR_TEXTO_2, anchor="w").pack(side="left")
+        lbl_turno = tk.Label(row, text=reserva.turno, font=FONT_LABEL, width=12,
+                 bg=cor_bg, fg=COR_TEXTO_2, anchor="w")
+        lbl_turno.pack(side="left")
 
         # Data
-        tk.Label(row, text=reserva.data, font=FONT_LABEL, width=12,
-                 bg=cor_bg, fg=COR_TEXTO_2, anchor="w").pack(side="left")
+        lbl_data = tk.Label(row, text=reserva.data, font=FONT_LABEL, width=12,
+                 bg=cor_bg, fg=COR_TEXTO_2, anchor="w")
+        lbl_data.pack(side="left")
 
         # Badge de situação
         badge_txt = "✅ Presente" if reserva.presente else "○  Ausente"
         badge_bg  = "#D4EDDA" if reserva.presente else "#F8D7DA"
         badge_fg  = COR_BADGE_P if reserva.presente else COR_BADGE_A
-        tk.Label(row, text=badge_txt, font=FONT_LABEL,
+        lbl_badge = tk.Label(row, text=badge_txt, font=FONT_LABEL,
                  bg=badge_bg, fg=badge_fg,
-                 padx=8, pady=2).pack(side="left", padx=8)
+                 padx=8, pady=2)
+        lbl_badge.pack(side="left", padx=8)
 
         # Botão de ação
         btn_txt = "Desmarcar" if reserva.presente else "Marcar presente"
@@ -285,7 +292,10 @@ class App(tk.Tk):
                   relief="flat", cursor="hand2", padx=10, pady=4,
                   command=toggle).pack(side="right", padx=10, pady=6)
 
-        row.bind("<Button-1>", lambda e: toggle())
+        # Clicar em qualquer parte da linha alterna a presenca, nao so nas
+        # frestas do Frame - os Labels cobrem quase toda a area visivel.
+        for widget in (row, lbl_nome, lbl_turno, lbl_data, lbl_badge):
+            widget.bind("<Button-1>", lambda e: toggle())
 
     def _atualizar_contadores(self):
         total    = len(self.reservas)
@@ -302,9 +312,15 @@ class App(tk.Tk):
         self._renderizar_lista()
 
     def _limpar_todos(self):
-        if not messagebox.askyesno("Confirmar", "Limpar todas as presenças marcadas?"):
+        # Mesmo escopo de "_marcar_todos": com um filtro ativo, so afeta as
+        # reservas visiveis na tela - evita apagar marcacoes escondidas pelo filtro.
+        alvo = self._reservas_filtradas()
+        pergunta = ("Limpar as presenças visíveis (filtro ativo)?"
+                    if len(alvo) != len(self.reservas)
+                    else "Limpar todas as presenças marcadas?")
+        if not messagebox.askyesno("Confirmar", pergunta):
             return
-        for r in self.reservas:
+        for r in alvo:
             r.presente = False
         self._atualizar_contadores()
         self._renderizar_lista()
@@ -326,22 +342,18 @@ class App(tk.Tk):
             return
 
         try:
+            presentes = sum(1 for r in self.reservas if r.presente)
             with open(caminho, "w", newline="", encoding="utf-8-sig") as f:
                 writer = csv.writer(f)
                 writer.writerow(["nome", "turno", "data", "situacao"])
                 for r in self.reservas:
                     writer.writerow([r.nome, r.turno, r.data,
                                      "Presente" if r.presente else "Ausente"])
-
-            presentes = sum(1 for r in self.reservas if r.presente)
-            writer_meta = open(caminho, "a", newline="", encoding="utf-8-sig")
-            c = csv.writer(writer_meta)
-            c.writerow([])
-            c.writerow(["Gerado em", datetime.now().strftime("%d/%m/%Y %H:%M")])
-            c.writerow(["Total", len(self.reservas)])
-            c.writerow(["Presentes", presentes])
-            c.writerow(["Ausentes", len(self.reservas) - presentes])
-            writer_meta.close()
+                writer.writerow([])
+                writer.writerow(["Gerado em", datetime.now().strftime("%d/%m/%Y %H:%M")])
+                writer.writerow(["Total", len(self.reservas)])
+                writer.writerow(["Presentes", presentes])
+                writer.writerow(["Ausentes", len(self.reservas) - presentes])
 
             messagebox.showinfo("Exportado!", f"Relatório salvo em:\n{caminho}")
         except Exception as e:
